@@ -1,163 +1,83 @@
-import streamlit as st
 import joblib
-import torch
-from tensorflow.keras.models import load_model
-from tensorflow.keras.preprocessing.sequence import pad_sequences
+import streamlit as st
 
 
 # =========================
-# Load ML Models
+# Load Models & Vectorizer
 # =========================
-@st.cache_resource
-def load_ml_models():
-    nb_model   = joblib.load("models/naive_bayes.pkl")
-    lr_model   = joblib.load("models/logistic_regression.pkl")
-    svm_model  = joblib.load("models/svm.pkl")
-    dt_model = joblib.load("models/decision_tree.pkl")
-    vectorizer = joblib.load("models/vectorizer.pkl")
-    return nb_model, lr_model, svm_model, dt_model,vectorizer
+nb_model = joblib.load("models/naive_bayes.pkl")
+svm_model = joblib.load("models/svm.pkl")
+preprocessor = joblib.load("models/preprocessor.pkl")
 
 
 # =========================
-# Load LSTM Model
+# Prediction Function
 # =========================
-@st.cache_resource
-def load_lstm():
-    model     = load_model("models/lstm_model.keras")        
-    tokenizer = joblib.load("models/lstm_tokenizer.pkl")
-    return model, tokenizer
-
-
-
-# Load everything
-nb_model, lr_model, svm_model, dt_model, vectorizer = load_ml_models()
-lstm_model, lstm_tokenizer                = load_lstm()
-
-
-# =========================
-# ML Prediction (NB / LR / SVM)
-# =========================
-def predict_ml(model, text):
-    vec  = vectorizer.transform([text])
+def predict_review(model, text):
+    vec = preprocessor.transform([text])
     pred = model.predict(vec)
+    proba = model.predict_proba(vec)[0]
 
-    label = "Real ✅" if pred[0] == 1 else "Fake ❌"
-
-    if hasattr(model, "predict_proba"):
-        proba      = model.predict_proba(vec)[0]
-        confidence = max(proba) * 100
-    else:
-        score      = model.decision_function(vec)[0]
-        confidence = min(abs(score) * 100, 100)          # normalize SVM score
+    label = "Real" if pred[0] == 1 else "Fake"
+    confidence = max(proba) * 100
 
     return label, confidence
 
 
-# =========================
-# LSTM Prediction
-# =========================
-def predict_lstm(text):
-    seq    = lstm_tokenizer.texts_to_sequences([text])
-    padded = pad_sequences(seq, maxlen=200)
+def show_prediction(model_name, model, text):
+    label, confidence = predict_review(model, text)
 
-    pred = lstm_model.predict(padded)[0][0]
-
-    label      = "Real ✅" if pred > 0.5 else "Fake ❌"
-    confidence = pred * 100 if pred > 0.5 else (1 - pred) * 100
-
-    return label, confidence
-
-
-# =========================
-# Result Display Helper
-# =========================
-def show_result(label, confidence, model_name):
-    if "Real" in label:
-        st.success(f"**{label}**")
+    st.subheader(f"{model_name} Result")
+    if label == "Real":
+        st.success("Real Review")
     else:
-        st.error(f"**{label}**")
+        st.error("Fake Review")
 
-    col_a, col_b = st.columns(2)
-    col_a.metric("🤖 Model", model_name)
-    col_b.metric("📊 Confidence", f"{confidence:.2f}%")
-
-    st.progress(int(confidence))
+    st.info(f"Confidence: {confidence:.2f}%")
 
 
 # =========================
-# UI Setup
+# UI CONFIG
 # =========================
-st.set_page_config(page_title="Fake Review Detector", page_icon="🧠", layout="centered")
+st.set_page_config(
+    page_title="Fake Review Detector",
+    page_icon="NLP",
+    layout="centered",
+)
 
-st.title("🧠 Fake Product Review Detection System")
-st.caption("Powered by NB · LR · SVM · LSTM · BERT")
-st.divider()
-
-user_input = st.text_area("✍️ Enter a product review:", height=160, placeholder="Type or paste a review here...")
+st.title("Fake Product Review Detection System")
+st.write("Enter a product review and choose a model to detect whether it is Fake or Real.")
 
 st.divider()
 
 # =========================
-# Model Buttons
+# INPUT
 # =========================
-col1, col2, col3, col4, col5, col6 = st.columns(6)
+user_input = st.text_area("Enter Review:", height=150)
+
+col1, col2, col3 = st.columns(3)
 
 with col1:
-    nb_btn = st.button("🔍 NB", use_container_width=True)
+    nb_btn = st.button("Naive Bayes")
+
 with col2:
-    lr_btn = st.button("📊 LR", use_container_width=True)
+    svm_btn = st.button("SVM")
+
 with col3:
-    svm_btn = st.button("⚡ SVM", use_container_width=True)
-with col4:
-    lstm_btn = st.button("🧠 LSTM", use_container_width=True)
-with col5:
-    dt_btn = st.button("🌳 DT")
-with col6:
-    clear_btn = st.button("🧹 Clear", use_container_width=True)
+    clear_btn = st.button("Clear")
 
 
-# =========================
-# Clear
-# =========================
 if clear_btn:
     st.rerun()
 
 
 # =========================
-# Validation helper
+# PREDICTION OUTPUT
 # =========================
-def check_input():
-    if not user_input.strip():
-        st.warning("⚠️ Please enter a review first!")
-        return False
-    return True
-
-
-# =========================
-# Predictions
-# =========================
-if nb_btn:
-    if check_input():
-        label, conf = predict_ml(nb_model, user_input)
-        show_result(label, conf, "Naive Bayes")
-
-if lr_btn:
-    if check_input():
-        label, conf = predict_ml(lr_model, user_input)
-        show_result(label, conf, "Logistic Regression")
-
-if svm_btn:
-    if check_input():
-        label, conf = predict_ml(svm_model, user_input)
-        show_result(label, conf, "SVM")
-
-if dt_btn:
-    if check_input():
-        label, conf = predict_ml(dt_model, user_input)
-        show_result(label, conf, "Decision Tree")
-
-
-if lstm_btn:
-    if check_input():
-        label, conf = predict_lstm(user_input)
-        show_result(label, conf, "LSTM")
+if nb_btn or svm_btn:
+    if user_input.strip() == "":
+        st.warning("Please enter a review first!")
+    elif nb_btn:
+        show_prediction("Naive Bayes", nb_model, user_input)
+    elif svm_btn:
+        show_prediction("SVM", svm_model, user_input)
